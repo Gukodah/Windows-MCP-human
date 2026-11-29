@@ -1,14 +1,36 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - 'v*'
+  release:
+    types: [published]
+
+permissions:
+  contents: read
 
 jobs:
+  plan:
+    if: startsWith(github.event.release.tag_name, 'v')
+    runs-on: [self-hosted, Linux, X64, windows-mcp-isolated-linux]
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      package: ${{ steps.plan.outputs.package }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: plan
+        run: node .github/scripts/release-plan.cjs
   build:
+    needs: plan
+    if: needs.plan.outputs.package == 'true'
     name: Build package
-    runs-on: [self-hosted, Linux, X64, windows-mcp-ci]
+    runs-on: [self-hosted, Linux, X64, windows-mcp-isolated-linux]
     permissions:
       contents: read
     steps:
@@ -29,29 +51,32 @@ jobs:
           retention-days: 1
 
   publish:
-    name: Publish to PyPI
+    name: Publish to configured PyPI project
     needs: build
-    # PyPA supports its Trusted Publishing action on GitHub-provided runners.
-    runs-on: ubuntu-latest
-    environment:
-      name: pypi
-      url: https://pypi.org/p/windows-mcp
+    runs-on: [self-hosted, Linux, X64, windows-mcp-isolated-linux]
+    environment: pypi
     permissions:
-      id-token: write
+      contents: read
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: python-distributions
           path: dist
-      - name: Publish package distributions to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          skip-existing: true
+      - uses: astral-sh/setup-uv@v5
+      - name: Publish using a project-scoped token
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+          PYPI_PROJECT_NAME: ${{ vars.PYPI_PROJECT_NAME }}
+        run: |
+          test -n "$UV_PUBLISH_TOKEN"
+          test -n "$PYPI_PROJECT_NAME"
+          python -c 'import glob, os, zipfile, email; files=glob.glob("dist/*.whl"); assert files; z=zipfile.ZipFile(files[0]); m=email.message_from_bytes(z.read(next(n for n in z.namelist() if n.endswith(".dist-info/METADATA")))); assert m["Name"].lower().replace("_","-")==os.environ["PYPI_PROJECT_NAME"].lower().replace("_","-")'
+          uv publish dist/*
 
   release:
-    name: Create GitHub Release
-    needs: publish
-    runs-on: [self-hosted, Linux, X64, windows-mcp-ci]
+    name: Upload GitHub release assets
+    needs: build
+    runs-on: [self-hosted, Linux, X64, windows-mcp-isolated-linux]
     permissions:
       contents: write
     steps:
@@ -59,7 +84,7 @@ jobs:
         with:
           name: python-distributions
           path: dist
-      - name: Create GitHub Release
+      - name: Upload GitHub release assets
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Release $GITHUB_REF_NAME" --generate-notes
+        run: gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber

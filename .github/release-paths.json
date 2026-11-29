@@ -1,0 +1,15 @@
+{
+  "package": [
+    "src/",
+    "windows_mcp/",
+    "pyproject.toml",
+    "uv.lock",
+    "manifest.json",
+    "server.json",
+    "README.md",
+    "LICENSE",
+    "LICENSE.md",
+    ".mcpbignore",
+    "assets/"
+  ]
+}
