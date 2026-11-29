@@ -6,33 +6,60 @@ on:
       - 'v*'
 
 jobs:
-  build-and-publish:
-    name: Build and publish to PyPI
+  build:
+    name: Build package
+    runs-on: [self-hosted, Linux, X64, windows-mcp-ci]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "latest"
+      - name: Build package
+        run: uv build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-distributions
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    # PyPA supports its Trusted Publishing action on GitHub-provided runners.
     runs-on: ubuntu-latest
     environment:
       name: pypi
       url: https://pypi.org/p/windows-mcp
     permissions:
       id-token: write
-      contents: write
-      
     steps:
-      - uses: actions/checkout@v4
-      
-      - name: Install uv
-        uses: astral-sh/setup-uv@v5
+      - uses: actions/download-artifact@v4
         with:
-          version: "latest"
-      
-      - name: Build package
-        run: uv build
-      
+          name: python-distributions
+          path: dist
       - name: Publish package distributions to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           skip-existing: true
-      
+
+  release:
+    name: Create GitHub Release
+    needs: publish
+    runs-on: [self-hosted, Linux, X64, windows-mcp-ci]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-distributions
+          path: dist
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create ${{ github.ref_name }} dist/* --title "Release ${{ github.ref_name }}" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Release $GITHUB_REF_NAME" --generate-notes
