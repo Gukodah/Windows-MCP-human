@@ -70,7 +70,7 @@ jobs:
         run: |
           test -n "$UV_PUBLISH_TOKEN"
           test -n "$PYPI_PROJECT_NAME"
-          python -c 'import glob, os, zipfile, email; files=glob.glob("dist/*.whl"); assert files; z=zipfile.ZipFile(files[0]); m=email.message_from_bytes(z.read(next(n for n in z.namelist() if n.endswith(".dist-info/METADATA")))); assert m["Name"].lower().replace("_","-")==os.environ["PYPI_PROJECT_NAME"].lower().replace("_","-")'
+          python3 -c 'import glob, os, zipfile, email; files=glob.glob("dist/*.whl"); assert files; z=zipfile.ZipFile(files[0]); m=email.message_from_bytes(z.read(next(n for n in z.namelist() if n.endswith(".dist-info/METADATA")))); assert m["Name"].lower().replace("_","-")==os.environ["PYPI_PROJECT_NAME"].lower().replace("_","-")'
           uv publish dist/*
 
   release:
