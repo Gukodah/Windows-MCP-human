@@ -1,15 +1,19 @@
 {
   "package": [
     "src/",
-    "windows_mcp/",
+    "tests/test*.py",
+    "test/test*.py",
     "pyproject.toml",
-    "uv.lock",
-    "manifest.json",
-    "server.json",
+    "setup.py",
+    "setup.cfg",
+    "MANIFEST.in",
     "README.md",
-    "LICENSE",
-    "LICENSE.md",
-    ".mcpbignore",
-    "assets/"
+    "README.rst",
+    "README.txt",
+    "README",
+    "LICEN[CS]E*",
+    "COPYING*",
+    "NOTICE*",
+    "AUTHORS*"
   ]
 }
