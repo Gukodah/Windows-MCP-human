@@ -1,0 +1,19 @@
+{
+  "package": [
+    "src/",
+    "tests/test*.py",
+    "test/test*.py",
+    "pyproject.toml",
+    "setup.py",
+    "setup.cfg",
+    "MANIFEST.in",
+    "README.md",
+    "README.rst",
+    "README.txt",
+    "README",
+    "LICEN[CS]E*",
+    "COPYING*",
+    "NOTICE*",
+    "AUTHORS*"
+  ]
+}
