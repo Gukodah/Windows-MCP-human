@@ -1,38 +1,114 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - 'v*'
+  release:
+    types: [published]
+
+permissions:
+  contents: read
 
 jobs:
-  build-and-publish:
-    name: Build and publish to PyPI
-    runs-on: ubuntu-latest
-    environment:
-      name: pypi
-      url: https://pypi.org/p/windows-mcp
+  plan:
+    if: startsWith(github.event.release.tag_name, 'v')
+    runs-on: [self-hosted, Linux, X64, windows-mcp-isolated-linux]
+    timeout-minutes: 5
     permissions:
-      id-token: write
-      contents: write
-      
+      contents: read
+    outputs:
+      package: ${{ steps.plan.outputs.package }}
     steps:
       - uses: actions/checkout@v4
-      
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: plan
+        run: node .github/scripts/release-plan.cjs
+  build:
+    needs: plan
+    if: needs.plan.outputs.package == 'true'
+    name: Build package
+    runs-on: [self-hosted, Linux, X64, windows-mcp-isolated-linux]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node .github/scripts/release-plan.cjs package
       - name: Install uv
         uses: astral-sh/setup-uv@v5
         with:
           version: "latest"
-      
       - name: Build package
         run: uv build
-      
-      - name: Publish package distributions to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: actions/upload-artifact@v4
         with:
-          skip-existing: true
-      
-      - name: Create GitHub Release
+          name: python-distributions
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish to configured PyPI project
+    needs: build
+    runs-on: [self-hosted, Linux, X64, windows-mcp-isolated-linux]
+    environment: pypi
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node .github/scripts/release-plan.cjs package
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-distributions
+          path: dist
+      - uses: astral-sh/setup-uv@v5
+      - name: Publish using a project-scoped token
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+          PYPI_PROJECT_NAME: ${{ vars.PYPI_PROJECT_NAME }}
+        run: |
+          test -n "$UV_PUBLISH_TOKEN"
+          test -n "$PYPI_PROJECT_NAME"
+          python3 -c 'import glob, os, zipfile, email; files=glob.glob("dist/*.whl"); assert files; z=zipfile.ZipFile(files[0]); m=email.message_from_bytes(z.read(next(n for n in z.namelist() if n.endswith(".dist-info/METADATA")))); assert m["Name"].lower().replace("_","-")==os.environ["PYPI_PROJECT_NAME"].lower().replace("_","-")'
+          uv publish dist/*
+
+  release:
+    name: Upload GitHub release assets
+    needs: build
+    runs-on: [self-hosted, Linux, X64, windows-mcp-isolated-linux]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node .github/scripts/release-plan.cjs package
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-distributions
+          path: dist
+      - name: Upload GitHub release assets
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create ${{ github.ref_name }} dist/* --title "Release ${{ github.ref_name }}" --generate-notes
+        run: gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
